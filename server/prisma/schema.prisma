@@ -1,0 +1,88 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FileNodeType {
+  FOLDER
+  FILE
+}
+
+enum UploadStatus {
+  INITIATED
+  COMPLETED
+  ABORTED
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  name           String
+  quotaBytes     BigInt          @default(10737418240)
+  usedBytes      BigInt          @default(0)
+  nodes          FileNode[]
+  uploadSessions UploadSession[]
+  shareLinks     ShareLink[]
+  createdAt      DateTime        @default(now())
+}
+
+model FileNode {
+  id          String         @id @default(cuid())
+  ownerId     String
+  owner       User           @relation(fields: [ownerId], references: [id])
+  parentId    String?
+  parent      FileNode?      @relation("FolderTree", fields: [parentId], references: [id])
+  children    FileNode[]     @relation("FolderTree")
+  type        FileNodeType
+  name        String
+  sizeBytes   BigInt         @default(0)
+  mimeType    String?
+  storageKey  String?
+  checksum    String?
+  shares      ShareLink[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@unique([ownerId, parentId, name])
+  @@index([ownerId, parentId])
+}
+
+model UploadSession {
+  id              String       @id @default(cuid())
+  ownerId          String
+  owner            User         @relation(fields: [ownerId], references: [id])
+  fileNodeId       String?
+  fileNode         FileNode?    @relation(fields: [fileNodeId], references: [id])
+  uploadId         String?
+  storageKey       String
+  fileName         String
+  sizeBytes        BigInt
+  partSizeBytes    Int          @default(5242880)
+  status           UploadStatus @default(INITIATED)
+  completedParts   Json         @default("[]")
+  expiresAt        DateTime
+  createdAt        DateTime     @default(now())
+
+  @@index([ownerId, status])
+}
+
+model ShareLink {
+  id           String   @id @default(cuid())
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id])
+  fileNodeId   String
+  fileNode     FileNode @relation(fields: [fileNodeId], references: [id], onDelete: Cascade)
+  tokenHash    String   @unique
+  passwordHash String?
+  expiresAt    DateTime
+  maxDownloads Int?
+  downloadCount Int     @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([fileNodeId])
+  @@index([expiresAt])
+}
